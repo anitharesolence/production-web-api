@@ -14,7 +14,7 @@ def test_health():
 def test_add_positive():
     response = client.get("/add?a=10&b=20")
     assert response.status_code == 200
-    assert response.json() == {"result": 999}
+    assert response.json() == {"result": }
 
 
 def test_add_negative():

@@ -80,3 +80,58 @@ jobs:
       - name: Publish Docker image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: docker push "$IMAGE"
+
+  deploy:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: test
+
+    permissions:
+      contents: read
+      packages: read
+
+    steps:
+      - name: Set image name
+        run: |
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}" >> "$GITHUB_ENV"
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull published image
+        run: docker pull "$IMAGE"
+
+      - name: Deploy application
+        run: |
+          docker run -d \
+            --name production-web-api \
+            -p 127.0.0.1:8000:8000 \
+            "$IMAGE"
+
+      - name: Run smoke tests
+        run: |
+          curl --fail --retry 10 \
+            --retry-connrefused --retry-delay 3 \
+            http://localhost:8000/health
+
+          curl --fail \
+            "http://localhost:8000/add?a=10&b=20"
+
+          python -c "import json, urllib.request; assert json.load(urllib.request.urlopen('http://localhost:8000/health')) == {'status': 'ok'}"
+
+          python -c "import json, urllib.request; assert json.load(urllib.request.urlopen('http://localhost:8000/add?a=10&b=20')) == {'result': 30}"
+
+      - name: Deployment evidence
+        if: always()
+        run: |
+          docker ps -a
+          docker logs production-web-api
+
+      - name: Cleanup test environment
+        if: always()
+        run: docker rm -f production-web-api      
